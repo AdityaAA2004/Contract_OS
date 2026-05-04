@@ -1,0 +1,375 @@
+// ContractOS — Prisma Schema
+// Source of truth for all data models. Types derive from this.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Core Domain ─────────────────────────────────────────────────────────────
+
+// A company workspace. All data is org-scoped.
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  // WorkOS Organization.id — set during customer onboarding, used to map SSO membership events
+  workosOrgId String?  @unique
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users             User[]
+  contractors       Contractor[]
+  talentPools       TalentPool[]
+  requisitions      Requisition[]
+  workflowTemplates WorkflowTemplate[]
+  workflowRuns      WorkflowRun[]
+  assignments       Assignment[]
+  eventLogs         EventLog[]
+}
+
+enum UserRole {
+  ADMIN
+  HIRING_MANAGER
+  REVIEWER
+}
+
+// An internal user (admin, hiring manager, reviewer). Not a contractor.
+model User {
+  id           String   @id @default(cuid())
+  orgId        String
+  name         String?
+  email        String   @unique
+  // WorkOS User.id — populated on first SSO login via webhook, used to resolve sessions
+  workosUserId String?  @unique
+  role         UserRole @default(HIRING_MANAGER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  org       Organization @relation(fields: [orgId], references: [id])
+  approvals Approval[]
+  eventLogs EventLog[]
+}
+
+// A person in the company's talent pool. Has a profile, skills, history.
+model Contractor {
+  id          String   @id @default(cuid())
+  orgId       String
+  firstName   String
+  lastName    String
+  email       String
+  phone       String?
+  title       String?
+  skills      String[]
+  rateMin     Decimal? @db.Decimal(10, 2)
+  rateMax     Decimal? @db.Decimal(10, 2)
+  rateCurrency String? @default("USD")
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  org         Organization        @relation(fields: [orgId], references: [id])
+  talentPools TalentPoolMember[]
+  assignments Assignment[]
+
+  @@unique([orgId, email])
+}
+
+// A named collection of Contractors within an Org.
+model TalentPool {
+  id          String   @id @default(cuid())
+  orgId       String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  org         Organization      @relation(fields: [orgId], references: [id])
+  members     TalentPoolMember[]
+
+  @@unique([orgId, name])
+}
+
+model TalentPoolMember {
+  id           String     @id @default(cuid())
+  talentPoolId String
+  contractorId String
+  addedAt      DateTime   @default(now())
+
+  talentPool   TalentPool  @relation(fields: [talentPoolId], references: [id], onDelete: Cascade)
+  contractor   Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+
+  @@unique([talentPoolId, contractorId])
+}
+
+// A request to hire a contractor for a role. The triggering object.
+model Requisition {
+  id          String   @id @default(cuid())
+  orgId       String
+  title       String
+  description String?
+  department  String?
+  rateMax     Decimal? @db.Decimal(10, 2)
+  currency    String?  @default("USD")
+  startDate   DateTime?
+  endDate     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  org          Organization  @relation(fields: [orgId], references: [id])
+  workflowRuns WorkflowRun[]
+}
+
+enum WorkflowTemplateSource {
+  FILE
+  UI
+}
+
+// A reusable, declarative definition of a hiring workflow.
+model WorkflowTemplate {
+  id          String                 @id @default(cuid())
+  orgId       String
+  name        String
+  description String?
+  // FILE = synced from /workflows/*.yaml, read-only in UI
+  // UI   = created via the workflow builder, fully editable
+  source      WorkflowTemplateSource @default(UI)
+  // Filename slug used to match YAML files on sync (e.g. "standard-hire")
+  fileKey     String?
+  version     Int                    @default(1)
+  // Raw parsed YAML/JSON — stored for exact reproduction and export
+  rawConfig   Json
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  org   Organization   @relation(fields: [orgId], references: [id])
+  steps WorkflowStep[]
+  runs  WorkflowRun[]
+
+  @@unique([orgId, fileKey])
+}
+
+enum StepType {
+  FORM
+  APPROVAL
+  MATCH
+  CONTRACT
+  COMPLIANCE
+  CHECKLIST
+  ASSIGNMENT
+}
+
+// A single step within a WorkflowTemplate.
+model WorkflowStep {
+  id         String   @id @default(cuid())
+  templateId String
+  // Local identifier within the template (e.g. "intake", "pool_match")
+  stepId     String
+  type       StepType
+  label      String
+  // References to other stepId values this step depends on
+  dependsOn  String[]
+  // Step-type-specific configuration
+  config     Json?
+  order      Int      @default(0)
+
+  template WorkflowTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  stepRuns StepRun[]
+
+  @@unique([templateId, stepId])
+}
+
+enum WorkflowRunStatus {
+  ACTIVE
+  COMPLETED
+  BLOCKED
+  CANCELLED
+}
+
+// A live execution of a WorkflowTemplate, tied to a Requisition.
+model WorkflowRun {
+  id           String            @id @default(cuid())
+  orgId        String
+  templateId   String
+  requisitionId String
+  status       WorkflowRunStatus @default(ACTIVE)
+  // Snapshot of templateId version at run creation — templates are immutable after a run starts
+  templateVersion Int            @default(1)
+  startedAt    DateTime          @default(now())
+  completedAt  DateTime?
+
+  org          Organization @relation(fields: [orgId], references: [id])
+  template     WorkflowTemplate @relation(fields: [templateId], references: [id])
+  requisition  Requisition  @relation(fields: [requisitionId], references: [id])
+  stepRuns     StepRun[]
+}
+
+enum StepRunStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  BLOCKED
+  SKIPPED
+}
+
+// The execution state of a single WorkflowStep within a WorkflowRun.
+model StepRun {
+  id           String        @id @default(cuid())
+  workflowRunId String
+  stepId       String        // FK to WorkflowStep
+  // Snapshot of the step's local stepId for display without joins
+  stepKey      String
+  status       StepRunStatus @default(PENDING)
+  data         Json?         // output/input data collected at this step
+  startedAt    DateTime?
+  completedAt  DateTime?
+
+  workflowRun WorkflowRun  @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+  step        WorkflowStep @relation(fields: [stepId], references: [id])
+  approvals   Approval[]
+  complianceChecks ComplianceCheck[]
+  offboardingTasks OffboardingTask[]
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
+// A human approval request within a WorkflowRun.
+model Approval {
+  id         String            @id @default(cuid())
+  stepRunId  String
+  approverId String
+  decision   ApprovalDecision?
+  note       String?
+  decidedAt  DateTime?
+  createdAt  DateTime          @default(now())
+
+  stepRun  StepRun @relation(fields: [stepRunId], references: [id], onDelete: Cascade)
+  approver User    @relation(fields: [approverId], references: [id])
+}
+
+enum ContractPacketStatus {
+  DRAFT
+  SENT
+  SIGNED
+  VOIDED
+}
+
+// Metadata about a contract: type, status, parties, dates. Not the document itself.
+model ContractPacket {
+  id           String               @id @default(cuid())
+  assignmentId String?              @unique
+  contractType String               // e.g. "SOW", "MSA", "NDA"
+  status       ContractPacketStatus @default(DRAFT)
+  parties      String[]             // names of signing parties
+  effectiveDate DateTime?
+  expiryDate   DateTime?
+  notes        String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  assignment Assignment? @relation(fields: [assignmentId], references: [id])
+}
+
+enum ComplianceCheckStatus {
+  PENDING
+  PASSED
+  FAILED
+  WAIVED
+}
+
+// A gating checklist item: e.g., background check, NDA, classification review.
+model ComplianceCheck {
+  id          String                @id @default(cuid())
+  stepRunId   String
+  label       String
+  description String?
+  status      ComplianceCheckStatus @default(PENDING)
+  resolvedAt  DateTime?
+  notes       String?
+  createdAt   DateTime              @default(now())
+
+  stepRun StepRun @relation(fields: [stepRunId], references: [id], onDelete: Cascade)
+}
+
+enum AssignmentStatus {
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+// The active engagement between a Contractor and an Org.
+model Assignment {
+  id           String           @id @default(cuid())
+  orgId        String
+  contractorId String
+  requisitionId String?
+  title        String
+  status       AssignmentStatus @default(ACTIVE)
+  rate         Decimal?         @db.Decimal(10, 2)
+  currency     String?          @default("USD")
+  startDate    DateTime?
+  endDate      DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  org            Organization    @relation(fields: [orgId], references: [id])
+  contractor     Contractor      @relation(fields: [contractorId], references: [id])
+  renewals       Renewal[]
+  offboardingTasks OffboardingTask[]
+  contractPacket ContractPacket?
+}
+
+// A tracked renewal event for an Assignment.
+model Renewal {
+  id           String    @id @default(cuid())
+  assignmentId String
+  previousEnd  DateTime
+  newEnd       DateTime
+  notes        String?
+  createdAt    DateTime  @default(now())
+
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+}
+
+enum OffboardingTaskStatus {
+  PENDING
+  COMPLETED
+  SKIPPED
+}
+
+// A task in the offboarding (or onboarding) checklist for an Assignment.
+model OffboardingTask {
+  id           String                @id @default(cuid())
+  assignmentId String?
+  stepRunId    String?
+  label        String
+  description  String?
+  status       OffboardingTaskStatus @default(PENDING)
+  completedAt  DateTime?
+  createdAt    DateTime              @default(now())
+
+  assignment Assignment? @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  stepRun    StepRun?    @relation(fields: [stepRunId], references: [id], onDelete: Cascade)
+}
+
+// An immutable audit record of every meaningful state change in the system.
+model EventLog {
+  id         String   @id @default(cuid())
+  orgId      String
+  entityType String   // "WorkflowRun", "StepRun", "Approval", "Assignment", etc.
+  entityId   String
+  eventType  String   // "WORKFLOW_RUN_STARTED", "STEP_COMPLETED", "APPROVAL_RECORDED", etc.
+  actorId    String?  // userId who triggered it (null = system)
+  data       Json?    // relevant state snapshot at the time of the event
+  createdAt  DateTime @default(now())
+
+  org   Organization @relation(fields: [orgId], references: [id])
+  actor User?        @relation(fields: [actorId], references: [id])
+}

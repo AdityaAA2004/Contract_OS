@@ -1,0 +1,62 @@
+# Standard Contractor Hire
+# Default end-to-end workflow for bringing on a new contractor.
+# This file is version-controlled. Edit here, then restart the app or use
+# the "Sync from files" button in Settings → Sync to apply changes.
+
+id: standard-hire
+name: Standard Contractor Hire
+version: 1
+description: Default end-to-end hiring workflow for contractors
+
+steps:
+  - id: intake
+    type: form
+    label: Requisition Intake
+    # No dependsOn — this is the entry point
+
+  - id: pool_match
+    type: match
+    label: Talent Pool Matching
+    dependsOn: [intake]
+
+  - id: hiring_approval
+    type: approval
+    label: Hiring Manager Approval
+    dependsOn: [pool_match]
+    # config.approverId defaults to first ADMIN in the org if omitted
+
+  - id: contract_send
+    type: contract
+    label: Contract Packet
+    dependsOn: [hiring_approval]
+
+  - id: compliance_check
+    type: compliance
+    label: Compliance Gate
+    dependsOn: [contract_send]
+    config:
+      checks:
+        - label: Background Check
+          description: Criminal background check completed and cleared
+        - label: NDA Signed
+          description: Non-disclosure agreement executed by contractor
+        - label: Worker Classification Review
+          description: Confirm IC vs employee classification is appropriate
+
+  - id: onboarding
+    type: checklist
+    label: Onboarding
+    dependsOn: [compliance_check]
+    config:
+      tasks:
+        - label: System access provisioned
+          description: Email, Slack, and relevant tools set up
+        - label: Equipment assigned
+          description: Laptop or equipment request submitted
+        - label: Onboarding call scheduled
+          description: Intro call with hiring manager booked
+
+  - id: activate
+    type: assignment
+    label: Activate Assignment
+    dependsOn: [onboarding]
