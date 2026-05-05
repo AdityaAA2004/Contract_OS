@@ -2,16 +2,42 @@ import { prisma } from "@/lib/db/client";
 import { auth } from "@/lib/auth";
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
-import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { EventLog } from "@/components/shared/event-log";
-import { CheckCircle2, Circle, AlertCircle, Clock, ArrowLeft } from "lucide-react";
+import {
+  CheckCircle2, Circle, AlertCircle, ChevronRight,
+  ClipboardList, Users, CheckSquare, FileText, ShieldAlert, List, Zap,
+} from "lucide-react";
 import { ComplianceChecks } from "@/components/workflow/compliance-checks";
 import { ChecklistTasks } from "@/components/workflow/checklist-tasks";
 import { ActivateAssignmentModal } from "@/components/workflow/activate-assignment-modal";
 import { TalentMatch } from "@/components/workflow/talent-match";
 import { cn } from "@/lib/utils/cn";
+
+const STEP_COLORS: Record<string, { border: string; bg: string; text: string; icon: string }> = {
+  FORM:       { border: "border-blue-500",    bg: "bg-blue-500/15",    text: "text-blue-400",    icon: "text-blue-400" },
+  APPROVAL:   { border: "border-amber-500",   bg: "bg-amber-500/15",   text: "text-amber-400",   icon: "text-amber-400" },
+  MATCH:      { border: "border-violet-500",  bg: "bg-violet-500/15",  text: "text-violet-400",  icon: "text-violet-400" },
+  CONTRACT:   { border: "border-cyan-500",    bg: "bg-cyan-500/15",    text: "text-cyan-400",    icon: "text-cyan-400" },
+  COMPLIANCE: { border: "border-red-500",     bg: "bg-red-500/15",     text: "text-red-400",     icon: "text-red-400" },
+  CHECKLIST:  { border: "border-green-500",   bg: "bg-green-500/15",   text: "text-green-400",   icon: "text-green-400" },
+  ASSIGNMENT: { border: "border-emerald-500", bg: "bg-emerald-500/15", text: "text-emerald-400", icon: "text-emerald-400" },
+};
+
+function StepTypeIcon({ type, className }: { type: string; className?: string }) {
+  const props = { className: cn("h-4 w-4", className) };
+  switch (type) {
+    case "FORM":       return <ClipboardList {...props} />;
+    case "APPROVAL":   return <CheckSquare {...props} />;
+    case "MATCH":      return <Users {...props} />;
+    case "CONTRACT":   return <FileText {...props} />;
+    case "COMPLIANCE": return <ShieldAlert {...props} />;
+    case "CHECKLIST":  return <List {...props} />;
+    case "ASSIGNMENT": return <Zap {...props} />;
+    default:           return <Circle {...props} />;
+  }
+}
 
 export default async function WorkflowRunPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -22,7 +48,12 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
     where: { id, orgId: session.user.orgId },
     include: {
       template: { include: { steps: { orderBy: { order: "asc" } } } },
-      requisition: { select: { id: true, title: true, department: true, rateMax: true, currency: true, startDate: true, endDate: true } },
+      requisition: {
+        select: {
+          id: true, title: true, department: true,
+          rateMax: true, currency: true, startDate: true, endDate: true,
+        },
+      },
       stepRuns: {
         include: {
           approvals: { include: { approver: { select: { name: true, email: true } } } },
@@ -46,134 +77,193 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
 
   const stepRunsByKey = new Map(run.stepRuns.map((sr) => [sr.stepKey, sr]));
   const activeStepRun = run.stepRuns.find((sr) => sr.status === "ACTIVE");
-
-  function stepIcon(status: string) {
-    switch (status) {
-      case "COMPLETED": return <CheckCircle2 className="h-4 w-4 text-green-500" />;
-      case "ACTIVE":    return <div className="h-4 w-4 rounded-full bg-primary flex items-center justify-center"><div className="h-1.5 w-1.5 rounded-full bg-primary-foreground" /></div>;
-      case "BLOCKED":   return <AlertCircle className="h-4 w-4 text-red-500" />;
-      default:          return <div className="h-4 w-4 rounded-full border-2 border-border" />;
-    }
-  }
+  const activeStep = run.template.steps.find((s) => s.stepId === activeStepRun?.stepKey);
+  const completedCount = run.stepRuns.filter((sr) => sr.status === "COMPLETED").length;
+  const totalSteps = run.template.steps.length;
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
-      <PageHeader
-        title={run.template.name}
-        subtitle={run.requisition.title}
-        actions={
-          <div className="flex items-center gap-2">
-            <StatusBadge status={run.status} />
-            <Button variant="ghost" size="sm" className="h-7 text-xs gap-1" asChild>
-              <Link href="/workflows/runs"><ArrowLeft className="h-3.5 w-3.5" />All runs</Link>
-            </Button>
-          </div>
-        }
-      />
 
-      {/* Req context bar */}
-      <div className="shrink-0 border-b border-border bg-card px-6 py-2 flex items-center gap-4">
+      {/* ── Page header ── */}
+      <div className="flex items-center justify-between px-6 py-3.5 border-b border-border bg-card shrink-0">
+        <div>
+          <div className="flex items-center gap-1.5 text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1">
+            <Link href="/requisitions" className="hover:text-foreground transition-colors">Requisitions</Link>
+            <ChevronRight className="h-2.5 w-2.5" />
+            <Link href={`/requisitions/${run.requisition.id}`} className="hover:text-foreground transition-colors">
+              {run.requisition.title}
+            </Link>
+            <ChevronRight className="h-2.5 w-2.5" />
+            <span className="text-blue-400">
+              Run · {activeStep?.label ?? (run.status === "COMPLETED" ? "Completed" : "In Progress")}
+            </span>
+          </div>
+          <h1 className="text-sm font-semibold">{run.requisition.title}</h1>
+          <p className="text-[10px] text-muted-foreground mt-0.5">
+            Template: {run.template.name} · {totalSteps} steps · {completedCount} done
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <StatusBadge status={run.status} />
+        </div>
+      </div>
+
+      {/* ── Context bar ── */}
+      <div className="shrink-0 border-b border-border bg-muted/30 px-6 py-2 flex items-center gap-6 text-xs overflow-x-auto">
         {run.requisition.department && (
-          <span className="text-xs text-muted-foreground">
-            <span className="font-medium text-foreground">{run.requisition.department}</span>
-          </span>
+          <div>
+            <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Team </span>
+            <span className="font-medium">{run.requisition.department}</span>
+          </div>
         )}
-        <span className="text-xs text-muted-foreground">
-          Started <span className="font-mono">{new Date(run.startedAt).toLocaleDateString()}</span>
-        </span>
-        {run.completedAt && (
-          <span className="text-xs text-muted-foreground">
-            Completed <span className="font-mono">{new Date(run.completedAt).toLocaleDateString()}</span>
-          </span>
+        {run.requisition.rateMax && (
+          <div>
+            <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Rate </span>
+            <span className="font-mono">${Number(run.requisition.rateMax).toFixed(0)}/hr</span>
+          </div>
         )}
-        <span className="text-xs font-mono text-muted-foreground ml-auto">{run.id}</span>
+        {run.requisition.startDate && (
+          <div>
+            <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Start </span>
+            <span className="font-mono">{new Date(run.requisition.startDate).toLocaleDateString()}</span>
+          </div>
+        )}
+        {run.requisition.endDate && (
+          <div>
+            <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">End </span>
+            <span className="font-mono">{new Date(run.requisition.endDate).toLocaleDateString()}</span>
+          </div>
+        )}
+        <div className="ml-auto">
+          <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">Run ID </span>
+          <span className="font-mono text-blue-400">{run.id.slice(0, 16)}</span>
+        </div>
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Step sidebar — 240px */}
-        <div className="w-[240px] shrink-0 border-r border-border bg-card overflow-y-auto">
-          <div className="p-3 space-y-0.5">
-            {run.template.steps.map((step, index) => {
-              const stepRun = stepRunsByKey.get(step.stepId);
-              const isActive = stepRun?.status === "ACTIVE";
-              const isLast = index === run.template.steps.length - 1;
 
-              return (
-                <div key={step.id}>
-                  <div
-                    className={cn(
-                      "flex items-center gap-2.5 px-2.5 py-2 rounded-md transition-colors",
-                      isActive ? "bg-primary/10" : "hover:bg-muted/50"
-                    )}
-                  >
-                    <div className="shrink-0">{stepRun ? stepIcon(stepRun.status) : <Circle className="h-4 w-4 text-muted-foreground" />}</div>
-                    <div className="flex-1 min-w-0">
-                      <p className={cn("text-xs font-medium truncate", isActive && "text-primary")}>{step.label}</p>
-                      <p className="text-[10px] text-muted-foreground capitalize">{step.type}</p>
+        {/* ── Step rail ── */}
+        <aside className="w-[240px] shrink-0 border-r border-border bg-card overflow-y-auto">
+          <div className="p-3 pt-4">
+            <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-2.5 mb-3">
+              {totalSteps} Steps · {completedCount} Done
+            </p>
+            <div className="space-y-0.5">
+              {run.template.steps.map((step, index) => {
+                const stepRun = stepRunsByKey.get(step.stepId);
+                const status = stepRun?.status ?? "PENDING";
+                const isActive = status === "ACTIVE";
+                const isDone = status === "COMPLETED";
+                const isBlocked = status === "BLOCKED";
+                const colors = STEP_COLORS[step.type] ?? STEP_COLORS.FORM;
+                const isLast = index === run.template.steps.length - 1;
+
+                return (
+                  <div key={step.id}>
+                    <div
+                      className={cn(
+                        "flex items-center gap-2.5 px-2.5 py-2 rounded-md transition-colors",
+                        isActive ? `${colors.bg} border ${colors.border}` : "hover:bg-muted/50"
+                      )}
+                    >
+                      {/* Status marker */}
+                      <div className="shrink-0 h-5 w-5 rounded-full flex items-center justify-center">
+                        {isDone ? (
+                          <CheckCircle2 className="h-4.5 w-4.5 text-green-500" />
+                        ) : isBlocked ? (
+                          <AlertCircle className="h-4.5 w-4.5 text-red-500" />
+                        ) : isActive ? (
+                          <div className={cn("h-4 w-4 rounded-full border-2 flex items-center justify-center", colors.border)}>
+                            <div className={cn("h-1.5 w-1.5 rounded-full", colors.text.replace("text-", "bg-"))} />
+                          </div>
+                        ) : (
+                          <div className="h-4 w-4 rounded-full border-2 border-border" />
+                        )}
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <p className={cn("text-xs font-medium truncate", isActive ? colors.text : isDone ? "text-foreground/70" : "text-muted-foreground")}>
+                          {step.label}
+                        </p>
+                        <p className={cn("text-[9px] uppercase tracking-wider font-mono mt-0.5", isActive ? colors.text : "text-muted-foreground/60")}>
+                          {step.type}
+                        </p>
+                      </div>
                     </div>
+                    {!isLast && (
+                      <div className={cn(
+                        "ml-[19px] w-px h-3 my-0.5",
+                        isDone ? "bg-green-500/40" : "bg-border"
+                      )} />
+                    )}
                   </div>
-                  {!isLast && (
-                    <div className={cn(
-                      "ml-[19px] w-px h-3 my-0.5",
-                      stepRun?.status === "COMPLETED" ? "bg-green-500/40" : "bg-border"
-                    )} />
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
+        </aside>
 
-        {/* Main area */}
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="max-w-xl space-y-5">
+        {/* ── Step stage ── */}
+        <main className="flex-1 overflow-y-auto flex flex-col">
+          <div className="flex-1 p-6 space-y-5">
             {run.stepRuns.map((sr) => {
               const isActive = sr.status === "ACTIVE";
+              const isDone = sr.status === "COMPLETED";
+              const colors = STEP_COLORS[sr.step.type] ?? STEP_COLORS.FORM;
+
+              if (!isActive && !isDone) return null;
+
               return (
                 <div
                   key={sr.id}
                   className={cn(
-                    "rounded-md border border-border p-4 space-y-3",
-                    isActive ? "border-primary/40 bg-primary/5" : sr.status === "COMPLETED" ? "opacity-60" : ""
+                    "rounded-md border p-5 space-y-4",
+                    isActive
+                      ? `${colors.border} bg-card`
+                      : "border-border bg-card opacity-60"
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {stepIcon(sr.status)}
-                      <span className="text-xs font-semibold">{sr.step.label}</span>
+                  {/* Step header */}
+                  <div className="flex items-center gap-3 pb-3 border-b border-border">
+                    <div className={cn("h-8 w-8 rounded-md flex items-center justify-center shrink-0 border", colors.bg, colors.border)}>
+                      <StepTypeIcon type={sr.step.type} className={colors.icon} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-semibold truncate">{sr.step.label}</p>
+                      <p className={cn("text-[10px] uppercase tracking-wider font-mono mt-0.5", colors.text)}>
+                        {sr.step.type}
+                      </p>
                     </div>
                     <StatusBadge status={sr.status} />
                   </div>
 
                   {/* Approvals */}
                   {sr.approvals.map((approval) => (
-                    <div key={approval.id} className="bg-card rounded border border-border p-3 space-y-2">
-                      <p className="text-xs text-muted-foreground">
-                        Approval requested from{" "}
-                        <span className="font-medium text-foreground">
-                          {approval.approver.name ?? approval.approver.email}
-                        </span>
-                      </p>
+                    <div key={approval.id} className="space-y-3">
+                      <div className="rounded-md border border-border bg-muted/30 p-3">
+                        <p className="text-xs text-muted-foreground">
+                          Approval requested from{" "}
+                          <span className="font-medium text-foreground">
+                            {approval.approver.name ?? approval.approver.email}
+                          </span>
+                        </p>
+                      </div>
                       {approval.decision ? (
                         <div className="flex items-center gap-2">
                           <StatusBadge status={approval.decision} />
-                          {approval.note && (
-                            <p className="text-xs text-muted-foreground">"{approval.note}"</p>
-                          )}
+                          {approval.note && <p className="text-xs text-muted-foreground">"{approval.note}"</p>}
                         </div>
-                      ) : approval.approverId === session.user?.id ? (
+                      ) : (
                         <div className="flex gap-2">
                           <form action={`/api/approvals/${approval.id}/decide`} method="POST">
                             <input type="hidden" name="decision" value="APPROVED" />
-                            <Button size="sm" className="h-7 text-xs">Approve</Button>
+                            <Button size="sm" className="h-8 text-xs">Approve</Button>
                           </form>
                           <form action={`/api/approvals/${approval.id}/decide`} method="POST">
                             <input type="hidden" name="decision" value="REJECTED" />
-                            <Button size="sm" variant="destructive" className="h-7 text-xs">Reject</Button>
+                            <Button size="sm" variant="destructive" className="h-8 text-xs">Reject</Button>
                           </form>
                         </div>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Waiting for decision…</p>
                       )}
                     </div>
                   ))}
@@ -187,10 +277,7 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
                   {sr.complianceChecks.length > 0 && (
                     <ComplianceChecks
                       checks={sr.complianceChecks.map((c) => ({
-                        id: c.id,
-                        label: c.label,
-                        status: c.status,
-                        notes: c.notes,
+                        id: c.id, label: c.label, status: c.status, notes: c.notes,
                       }))}
                       stepRunActive={sr.status === "ACTIVE"}
                     />
@@ -200,10 +287,7 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
                   {sr.offboardingTasks.length > 0 && (
                     <ChecklistTasks
                       tasks={sr.offboardingTasks.map((t) => ({
-                        id: t.id,
-                        label: t.label,
-                        description: t.description,
-                        status: t.status,
+                        id: t.id, label: t.label, description: t.description, status: t.status,
                       }))}
                       stepRunActive={sr.status === "ACTIVE"}
                     />
@@ -226,13 +310,32 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
                 </div>
               );
             })}
-          </div>
-        </div>
 
-        {/* Event log — 280px */}
-        <div className="w-[280px] shrink-0 border-l border-border bg-card flex flex-col overflow-hidden">
-          <div className="px-4 py-3 border-b border-border">
-            <p className="text-xs font-semibold">Event Log</p>
+            {/* Completed state */}
+            {run.status === "COMPLETED" && (
+              <div className="rounded-md border border-green-500/40 bg-green-500/5 p-6 text-center">
+                <CheckCircle2 className="h-8 w-8 text-green-500 mx-auto mb-2" />
+                <p className="text-sm font-semibold">Workflow completed</p>
+                <p className="text-xs text-muted-foreground mt-1">All {totalSteps} steps have been completed.</p>
+                <Button variant="outline" size="sm" className="mt-4 text-xs h-8" asChild>
+                  <Link href="/assignments">View Assignments →</Link>
+                </Button>
+              </div>
+            )}
+
+            {/* Empty active steps state */}
+            {run.status === "ACTIVE" && !activeStepRun && (
+              <div className="rounded-md border border-dashed border-border p-8 text-center">
+                <p className="text-xs text-muted-foreground">Initializing workflow steps…</p>
+              </div>
+            )}
+          </div>
+        </main>
+
+        {/* ── Event rail ── */}
+        <aside className="w-[260px] shrink-0 border-l border-border bg-card flex flex-col overflow-hidden">
+          <div className="px-4 py-3 border-b border-border shrink-0">
+            <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Run Activity</p>
           </div>
           <div className="flex-1 overflow-y-auto">
             <EventLog
@@ -248,7 +351,7 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
               className="p-3"
             />
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );
