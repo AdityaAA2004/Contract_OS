@@ -11,10 +11,14 @@ export async function GET() {
     include: {
       approver: { select: { name: true, email: true } },
       stepRun: {
-        include: {
+        select: {
+          id: true,
+          data: true,
           step: { select: { label: true, type: true } },
           workflowRun: {
-            include: {
+            select: {
+              id: true,
+              status: true,
               template: { select: { name: true } },
               requisition: {
                 select: { id: true, title: true, department: true, startDate: true, rateMax: true },

@@ -14,21 +14,45 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!isAuthContext(ctx)) return ctx;
 
   const { id } = await params;
-  // ADMINs can act on any org approval; non-admins are restricted to their own
+
+  // Any authenticated org member can decide on approvals in their org.
+  // approverId tracks who was designated to approve (routing/display only — not an authz gate).
   const approval = await prisma.approval.findFirst({
     where: {
       id,
-      ...(ctx.role !== "ADMIN" ? { approverId: ctx.userId } : {}),
       stepRun: { workflowRun: { orgId: ctx.orgId } },
     },
   });
 
-  if (!approval) return NextResponse.json({ error: "Not found or not authorized" }, { status: 404 });
-  if (approval.decision) return NextResponse.json({ error: "Already decided" }, { status: 409 });
+  if (!approval) {
+    return NextResponse.json(
+      { error: "Approval not found", detail: `No approval with id '${id}' exists in your organization.` },
+      { status: 404 }
+    );
+  }
 
-  const body = await request.json();
+  if (approval.decision) {
+    return NextResponse.json(
+      { error: "Approval already decided", detail: `This approval was already ${approval.decision.toLowerCase()} and cannot be changed.` },
+      { status: 409 }
+    );
+  }
+
+  const body = await request.json().catch(() => null);
+  if (!body) {
+    return NextResponse.json(
+      { error: "Invalid request body", detail: "Request body must be valid JSON." },
+      { status: 400 }
+    );
+  }
+
   const result = DecideSchema.safeParse(body);
-  if (!result.success) return NextResponse.json({ error: result.error.flatten() }, { status: 400 });
+  if (!result.success) {
+    return NextResponse.json(
+      { error: "Validation failed", detail: result.error.flatten() },
+      { status: 400 }
+    );
+  }
 
   await recordApproval(id, result.data.decision, ctx.orgId, ctx.userId, result.data.note);
   return NextResponse.json({ ok: true });

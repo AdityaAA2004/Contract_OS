@@ -1,7 +1,19 @@
+"use client";
+import { useState } from "react";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+
+  function handleEmailSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    const params = new URLSearchParams();
+    if (email) params.set("loginHint", email);
+    router.push(`/api/auth/login?${params.toString()}`);
+  }
+
   return (
     <div className="min-h-screen grid grid-cols-[1fr_480px] bg-zinc-950">
       {/* ── Brand panel ── */}
@@ -63,13 +75,6 @@ export default function LoginPage() {
               <MicrosoftIcon />
               Continue with Microsoft
             </Link>
-            <Link
-              href="/api/auth/login"
-              className="flex items-center justify-center gap-2.5 w-full h-11 rounded-md border border-zinc-700 bg-zinc-900 text-sm font-medium text-zinc-200 hover:bg-zinc-800 hover:border-zinc-600 transition-colors"
-            >
-              <ShieldCheck className="h-4 w-4 text-zinc-400" />
-              Continue with SAML SSO
-            </Link>
           </div>
 
           {/* Divider */}
@@ -79,39 +84,27 @@ export default function LoginPage() {
             <div className="flex-1 h-px bg-zinc-800" />
           </div>
 
-          {/* Email / password */}
-          <div className="space-y-3">
+          {/* Email sign-in */}
+          <form onSubmit={handleEmailSignIn} className="space-y-3">
             <div>
               <label className="block text-xs font-medium text-zinc-300 mb-1.5">
                 Work email
               </label>
               <input
                 type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@company.com"
                 className="w-full h-9 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-colors"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                Password
-              </label>
-              <input
-                type="password"
-                placeholder="••••••••"
-                className="w-full h-9 rounded-md border border-zinc-700 bg-zinc-900 px-3 text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 transition-colors"
-              />
-              <div className="flex justify-between mt-1.5">
-                <a href="#" className="text-xs text-blue-400 hover:text-blue-300">Forgot password?</a>
-                <a href="#" className="text-xs text-blue-400 hover:text-blue-300">Use magic link</a>
-              </div>
-            </div>
-            <Link
-              href="/api/auth/login"
+            <button
+              type="submit"
               className="flex items-center justify-center w-full h-9 rounded-md bg-blue-600 hover:bg-blue-500 text-sm font-medium text-white transition-colors mt-1"
             >
-              Sign in →
-            </Link>
-          </div>
+              Continue →
+            </button>
+          </form>
 
           <p className="text-xs text-zinc-600 text-center mt-6">
             By signing in you agree to the{" "}

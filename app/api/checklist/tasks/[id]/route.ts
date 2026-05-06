@@ -21,11 +21,22 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     include: { stepRun: true },
   });
 
-  if (!task) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!task) {
+    return NextResponse.json(
+      { error: "Task not found", detail: `No checklist task with id '${id}' exists in your organization.` },
+      { status: 404 }
+    );
+  }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => null);
+  if (!body) {
+    return NextResponse.json({ error: "Invalid request body", detail: "Request body must be valid JSON." }, { status: 400 });
+  }
+
   const result = PatchSchema.safeParse(body);
-  if (!result.success) return NextResponse.json({ error: result.error.flatten() }, { status: 400 });
+  if (!result.success) {
+    return NextResponse.json({ error: "Validation failed", detail: result.error.flatten() }, { status: 400 });
+  }
 
   await prisma.offboardingTask.update({
     where: { id },

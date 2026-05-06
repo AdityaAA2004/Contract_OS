@@ -256,3 +256,18 @@ When requirements are ambiguous, apply these in order:
 - UI polish before the core workflow runs end-to-end
 - Complexity that requires a PhD to operate
 - Anything that requires a staffing vendor to make sense
+
+---
+
+## UI Filler Rule
+
+**Never render a button, link, or interactive element that has no implemented action.**
+
+If a feature isn't built yet:
+- Do not add the button as a placeholder
+- Do not add `onClick={() => {}}` or `disabled` stubs that imply future functionality
+- Either implement it fully, or leave it out entirely
+
+The only exception: buttons explicitly marked as `// TODO:` with a specific ticket/action, and visually disabled with a tooltip explaining why (e.g. "Coming soon"). Even then, prefer omission.
+
+This rule exists because dead UI erodes trust in the product and wastes the user's time investigating non-functional controls.

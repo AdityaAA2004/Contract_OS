@@ -17,6 +17,7 @@ interface ApprovalItem {
   approver: { name?: string | null; email: string };
   stepRun: {
     id: string;
+    data?: Record<string, unknown> | null;
     step: { label: string; type: string };
     workflowRun: {
       id: string;
@@ -208,6 +209,16 @@ export default function ApprovalsPage() {
               <div className="grid grid-cols-[1fr_200px] gap-4">
                 {/* Left: context + decision */}
                 <div className="space-y-4">
+                  {/* Resolution note from requester (if re-submitted after rejection) */}
+                  {typeof selected.stepRun.data?.resolutionNote === "string" && (
+                    <div className="flex items-start gap-3 rounded-md border border-amber-500/40 bg-amber-500/5 px-4 py-3">
+                      <p className="text-xs">
+                        <span className="font-medium text-amber-300">Requester note: </span>
+                        <span className="text-amber-400/80">{selected.stepRun.data.resolutionNote}</span>
+                      </p>
+                    </div>
+                  )}
+
                   {/* Decision context */}
                   <div className="rounded-md border border-border bg-card p-4">
                     <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider mb-3">Decision Context</p>
@@ -289,13 +300,6 @@ export default function ApprovalsPage() {
                           disabled={submitting}
                         >
                           Reject
-                        </Button>
-                        <Button
-                          variant="outline"
-                          className="flex-1 h-8 text-xs"
-                          disabled={submitting}
-                        >
-                          Request Changes
                         </Button>
                         <Button
                           className="flex-1 h-8 text-xs"

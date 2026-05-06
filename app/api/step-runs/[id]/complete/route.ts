@@ -17,8 +17,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     where: { id, workflowRun: { orgId: ctx.orgId } },
   });
 
-  if (!stepRun) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (stepRun.status !== "ACTIVE") return NextResponse.json({ error: "Step is not active" }, { status: 409 });
+  if (!stepRun) {
+    return NextResponse.json(
+      { error: "Step run not found", detail: `No step run with id '${id}' exists in your organization.` },
+      { status: 404 }
+    );
+  }
+
+  if (stepRun.status !== "ACTIVE") {
+    return NextResponse.json(
+      { error: "Step cannot be completed", detail: `Step is in '${stepRun.status}' state. Only ACTIVE steps can be completed.` },
+      { status: 409 }
+    );
+  }
 
   const body = await req.json().catch(() => ({}));
   const result = Schema.safeParse(body);

@@ -13,6 +13,8 @@ import { ComplianceChecks } from "@/components/workflow/compliance-checks";
 import { ChecklistTasks } from "@/components/workflow/checklist-tasks";
 import { ActivateAssignmentModal } from "@/components/workflow/activate-assignment-modal";
 import { TalentMatch } from "@/components/workflow/talent-match";
+import { IntakeFormStep } from "@/components/workflow/intake-form-step";
+import { BlockedStepActions } from "@/components/workflow/blocked-step-actions";
 import { cn } from "@/lib/utils/cn";
 
 const STEP_COLORS: Record<string, { border: string; bg: string; text: string; icon: string }> = {
@@ -209,9 +211,10 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
             {run.stepRuns.map((sr) => {
               const isActive = sr.status === "ACTIVE";
               const isDone = sr.status === "COMPLETED";
+              const isBlocked = sr.status === "BLOCKED";
               const colors = STEP_COLORS[sr.step.type] ?? STEP_COLORS.FORM;
 
-              if (!isActive && !isDone) return null;
+              if (!isActive && !isDone && !isBlocked) return null;
 
               return (
                 <div
@@ -220,6 +223,8 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
                     "rounded-md border p-5 space-y-4",
                     isActive
                       ? `${colors.border} bg-card`
+                      : isBlocked
+                      ? "border-red-500/60 bg-card"
                       : "border-border bg-card opacity-60"
                   )}
                 >
@@ -268,6 +273,32 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
                     </div>
                   ))}
 
+                  {/* Blocked state: show rejection reason + re-submit */}
+                  {isBlocked && (
+                    <BlockedStepActions
+                      stepRunId={sr.id}
+                      rejectionNote={
+                        sr.approvals.find((a) => a.decision === "REJECTED")?.note ?? null
+                      }
+                    />
+                  )}
+
+                  {/* Intake form */}
+                  {sr.step.type === "FORM" && sr.status === "ACTIVE" && (
+                    <IntakeFormStep
+                      stepRunId={sr.id}
+                      requisition={{
+                        id: run.requisition.id,
+                        title: run.requisition.title,
+                        department: run.requisition.department,
+                        rateMax: run.requisition.rateMax?.toString() ?? null,
+                        currency: run.requisition.currency ?? "USD",
+                        startDate: run.requisition.startDate,
+                        endDate: run.requisition.endDate,
+                      }}
+                    />
+                  )}
+
                   {/* Talent match */}
                   {sr.step.type === "MATCH" && sr.status === "ACTIVE" && (
                     <TalentMatch stepRunId={sr.id} />
@@ -301,7 +332,7 @@ export default async function WorkflowRunPage({ params }: { params: Promise<{ id
                       requisition={{
                         title: run.requisition.title,
                         rateMax: run.requisition.rateMax?.toString() ?? null,
-                        currency: run.requisition.currency,
+                        currency: run.requisition.currency ?? "USD",
                         startDate: run.requisition.startDate,
                         endDate: run.requisition.endDate,
                       }}
